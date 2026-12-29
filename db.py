@@ -78,3 +78,32 @@ def execute_insert(sql, params=None):
     finally:
         cursor.close()
         conexao.close()
+
+
+def execute_transacao(comandos):
+    # Executa vários comandos juntos: ou todos são gravados, ou nenhum é.
+    # Cada comando é uma tupla (sql, params) e precisa alterar pelo menos uma linha.
+    # Devolve a lista de códigos gerados, ou None se algum comando não alterou nada.
+    conexao = pool.get_connection()
+    cursor = conexao.cursor()
+
+    try:
+        codigos = []
+
+        for sql, params in comandos:
+            cursor.execute(sql, params)
+
+            if cursor.rowcount == 0:
+                conexao.rollback()
+                return None
+
+            codigos.append(cursor.lastrowid)
+
+        conexao.commit()
+        return codigos
+    except Error:
+        conexao.rollback()
+        raise
+    finally:
+        cursor.close()
+        conexao.close()

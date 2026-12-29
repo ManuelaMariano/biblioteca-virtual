@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS livros (
     titulo          VARCHAR(255) NOT NULL,
     autor           VARCHAR(255) NOT NULL,
     categoria       VARCHAR(100),
-    ano_publicacao  YEAR,
+    ano_publicacao  SMALLINT UNSIGNED,
     quantidade      INT UNSIGNED NOT NULL DEFAULT 0,
     isbn            VARCHAR(20) UNIQUE,
     editora         VARCHAR(150),
@@ -58,6 +58,10 @@ CREATE TABLE IF NOT EXISTS livros (
 -- apenas os campos novos usados no CRUD do Capítulo 18.
 ALTER TABLE livros ADD COLUMN IF NOT EXISTS capa VARCHAR(255) NULL;
 ALTER TABLE livros ADD COLUMN IF NOT EXISTS ativo TINYINT(1) NOT NULL DEFAULT 1;
+
+-- O tipo YEAR só aceita anos a partir de 1901. Esta linha atualiza bancos já criados,
+-- sem perder os anos cadastrados.
+ALTER TABLE livros MODIFY ano_publicacao SMALLINT UNSIGNED NULL;
 
 CREATE TABLE IF NOT EXISTS emprestimos (
     id_emprestimo       BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

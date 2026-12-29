@@ -7,7 +7,7 @@ from flask_wtf.csrf import CSRFProtect
 from mysql.connector import Error
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from db import execute_insert, execute_one, execute_query
+from db import execute_insert, execute_one, execute_query, execute_transacao
 from validacoes.validacoes_emprestimo import validar_emprestimo
 from validacoes.validacoes_livro import CATEGORIAS, extensao_da_capa, validar_livro
 from validacoes.validacoes_perfil import validar_perfil
@@ -832,26 +832,33 @@ def inserir_emprestimo():
             for mensagem in erros:
                 flash(mensagem, 'danger')
         else:
-            novo_id = execute_insert(
-                'INSERT INTO emprestimos '
-                '(usuario_id, livro_id, data_emprestimo, devolucao_prevista, status, observacao) '
-                "VALUES (%s, %s, %s, %s, 'Em andamento', %s)",
+            # A baixa no estoque e o empréstimo são gravados juntos. O WHERE evita emprestar
+            # o último exemplar duas vezes, se dois pedidos chegarem ao mesmo tempo.
+            codigos = execute_transacao([
                 (
-                    dados['usuario_id'],
-                    dados['livro_id'],
-                    dados['data_emprestimo'],
-                    dados['devolucao_prevista'],
-                    dados['observacao'],
+                    'UPDATE livros SET quantidade = quantidade - 1 '
+                    'WHERE id_livro = %s AND ativo = 1 AND quantidade > 0',
+                    (dados['livro_id'],),
                 ),
-            )
+                (
+                    'INSERT INTO emprestimos '
+                    '(usuario_id, livro_id, data_emprestimo, devolucao_prevista, status, observacao) '
+                    "VALUES (%s, %s, %s, %s, 'Em andamento', %s)",
+                    (
+                        dados['usuario_id'],
+                        dados['livro_id'],
+                        dados['data_emprestimo'],
+                        dados['devolucao_prevista'],
+                        dados['observacao'],
+                    ),
+                ),
+            ])
 
-            execute_query(
-                'UPDATE livros SET quantidade = quantidade - 1 WHERE id_livro = %s',
-                (dados['livro_id'],),
-            )
+            if codigos is not None:
+                flash(f'Empréstimo cadastrado (código {codigos[1]}).', 'success')
+                return redirect(url_for('listar_emprestimos'))
 
-            flash(f'Empréstimo cadastrado (código {novo_id}).', 'success')
-            return redirect(url_for('listar_emprestimos'))
+            flash('Não há exemplar disponível deste livro.', 'danger')
 
     usuarios = execute_query(
         'SELECT id_usuario, nome FROM usuarios ORDER BY nome',
@@ -955,17 +962,24 @@ def devolver_emprestimo(id_emprestimo):
         flash('Este empréstimo já foi devolvido.', 'warning')
         return redirect(url_for('listar_emprestimos'))
 
-    execute_query(
-        "UPDATE emprestimos SET status = 'Devolvido', data_devolucao = CURDATE() "
-        'WHERE id_emprestimo = %s',
-        (id_emprestimo,),
-    )
-    execute_query(
-        'UPDATE livros SET quantidade = quantidade + 1 WHERE id_livro = %s',
-        (emprestimo['livro_id'],),
-    )
+    # O WHERE com o status impede que dois cliques devolvam o mesmo exemplar duas vezes
+    codigos = execute_transacao([
+        (
+            "UPDATE emprestimos SET status = 'Devolvido', data_devolucao = CURDATE() "
+            "WHERE id_emprestimo = %s AND status <> 'Devolvido'",
+            (id_emprestimo,),
+        ),
+        (
+            'UPDATE livros SET quantidade = quantidade + 1 WHERE id_livro = %s',
+            (emprestimo['livro_id'],),
+        ),
+    ])
 
-    flash('Devolução registrada com sucesso.', 'success')
+    if codigos is None:
+        flash('Este empréstimo já foi devolvido.', 'warning')
+    else:
+        flash('Devolução registrada com sucesso.', 'success')
+
     return redirect(url_for('listar_emprestimos'))
 
 
@@ -983,14 +997,24 @@ def excluir_emprestimo(id_emprestimo):
     if emprestimo is None:
         abort(404)
 
+    comandos = [
+        (
+            'DELETE FROM emprestimos WHERE id_emprestimo = %s AND status = %s',
+            (id_emprestimo, emprestimo['status']),
+        ),
+    ]
+
+    # Um empréstimo em andamento devolve o exemplar ao estoque
     if emprestimo['status'] == 'Em andamento':
-        execute_query(
+        comandos.append((
             'UPDATE livros SET quantidade = quantidade + 1 WHERE id_livro = %s',
             (emprestimo['livro_id'],),
-        )
+        ))
 
-    execute_query('DELETE FROM emprestimos WHERE id_emprestimo = %s', (id_emprestimo,))
-    flash('Empréstimo excluído.', 'success')
+    if execute_transacao(comandos) is None:
+        flash('Este empréstimo mudou enquanto era excluído. Confira a lista e tente de novo.', 'warning')
+    else:
+        flash('Empréstimo excluído.', 'success')
 
     return redirect(url_for('listar_emprestimos'))
 

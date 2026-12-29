@@ -37,7 +37,7 @@ Você precisa de Python 3 e de um servidor MariaDB, como o que vem no XAMPP.
    pip install -r requirements.txt
    ```
 
-2. Execute o arquivo `banco.sql` no servidor (pelo phpMyAdmin, por exemplo). Ele cria o banco e as tabelas.
+2. Execute o arquivo `banco.sql` no servidor (pelo phpMyAdmin, por exemplo). Ele cria o banco e as tabelas. Se você já tinha o banco de uma versão anterior, execute-o de novo para atualizar: os dados são mantidos.
 
 3. Copie `.env.example` para `.env` e preencha os dados do banco e a `SECRET_KEY`.
 
@@ -62,9 +62,7 @@ static/           estilos e capas enviadas
 
 ## Próximos passos
 
-- [ ] Aceitar livros publicados antes de 1901, limite do tipo `YEAR` no banco.
 - [ ] Usar os perfis para definir o que cada usuário pode fazer.
-- [ ] Gravar o empréstimo e a baixa no estoque em uma única transação.
 - [ ] Separar as rotas em blueprints e criar testes automatizados.
 
 ## Autoria
